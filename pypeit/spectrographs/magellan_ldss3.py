@@ -245,14 +245,24 @@ class MagellanLDSS3Spectrograph(spectrograph.Spectrograph):
         """
         good_exp = framematch.check_frame_exptime(fitstbl['exptime'], exprng)
 
+        # NOTE: EXPTYPE (-> idname) is 'Object' for essentially every frame
+        # taken with this instrument -- flats, arcs, science, and standards
+        # alike -- so it cannot be used to distinguish frame types (bias
+        # frames are the one exception, where EXPTYPE is 'Bias').  Flats and
+        # arc/tilt (HeNeAr) frames are instead identified by their target
+        # name.
+        target = np.array([str(t).lower() for t in fitstbl['target']])
+        is_flat = np.char.find(target, 'flat') >= 0
+        is_arc = np.char.find(target, 'henear') >= 0
+
         if ftype == 'science':
-            return good_exp & (fitstbl['idname'] == 'Object')
+            return good_exp & (fitstbl['idname'] == 'Object') & ~is_flat & ~is_arc
         if ftype == 'standard':
-            return good_exp & (fitstbl['idname'] == 'Object')
+            return good_exp & (fitstbl['idname'] == 'Object') & ~is_flat & ~is_arc
         if ftype in ['arc', 'tilt']:
-            return good_exp & (fitstbl['idname'] == 'Object')
+            return good_exp & (fitstbl['idname'] == 'Object') & is_arc
         if ftype in ['pixelflat', 'trace', 'illumflat']:
-            return good_exp & (fitstbl['idname'] == 'Flat')
+            return good_exp & (fitstbl['idname'] == 'Object') & is_flat
 
         log.warning('Cannot determine if frames are of type {0}.'.format(ftype))
         return np.zeros(len(fitstbl), dtype=bool)
