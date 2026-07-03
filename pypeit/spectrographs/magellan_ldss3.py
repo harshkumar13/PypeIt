@@ -1,15 +1,19 @@
 """ Module for Magellan/LDSS3 specific codes
 """
 import glob
+from pathlib import Path
 
 import numpy as np
+
+from astropy.io import fits
+from astropy.table import Table
 
 from pypeit import log
 from pypeit import PypeItError
 from pypeit import telescopes
 from pypeit import io
 from pypeit.core import framematch
-from pypeit.par import pypeitpar
+from pypeit.par import parset
 from pypeit.spectrographs import spectrograph
 from pypeit.core import parse
 from pypeit.images import detector_container
@@ -115,7 +119,8 @@ class MagellanLDSS3Spectrograph(spectrograph.Spectrograph):
             binning = parse.binning2string(binspec, binspatial)
             return binning
 
-    def default_pypeit_par(self):
+    @classmethod
+    def default_pypeit_par(cls):
         """
         Return the default parameters to use for this instrument.
 
@@ -123,8 +128,7 @@ class MagellanLDSS3Spectrograph(spectrograph.Spectrograph):
             :class:`~pypeit.par.pypeitpar.PypeItPar`: Parameters required by
             all of ``PypeIt`` methods.
         """
-        par = pypeitpar.PypeItPar()
-        par['rdx']['spectrograph'] = 'magellan_ldss3'
+        par = super().default_pypeit_par()
         # Wavelengths
         # 1D wavelength solution
         par['calibrations']['wavelengths']['rms_thresh_frac_fwhm'] = 0.5
@@ -176,15 +180,20 @@ class MagellanLDSS3Spectrograph(spectrograph.Spectrograph):
 
         return par
 
-    def config_specific_par(self, scifile, inp_par=None):
+    def config_specific_par(
+            self,
+            inp:str|list|Path|fits.Header|Table,
+            inp_par:parset.ParSet|None=None
+        ) -> parset.ParSet:
         """
         Modify the ``PypeIt`` parameters to hard-wired values used for
         specific instrument configurations.
 
         Args:
-            scifile (:obj:`str`):
-                File to use when determining the configuration and how
-                to adjust the input parameters.
+            inp (:obj:`str`, :obj:`list`, `Path`_, `astropy.io.fits.Header`_, `astropy.table.Table`_):
+                Input filename, an `astropy.io.fits.Header`_ object, or a list
+                of `astropy.io.fits.Header`_ objects.  Or a row from the
+                metadata table.
             inp_par (:class:`~pypeit.par.parset.ParSet`, optional):
                 Parameter set used for the full run of PypeIt.  If None,
                 use :func:`default_pypeit_par`.
@@ -193,9 +202,8 @@ class MagellanLDSS3Spectrograph(spectrograph.Spectrograph):
             :class:`~pypeit.par.parset.ParSet`: The PypeIt parameter set
             adjusted for configuration specific parameter values.
         """
-        par = self.default_pypeit_par() if inp_par is None else inp_par
-
-        headarr = self.get_headarr(scifile)
+        # Start with instrument-wide parameters
+        par = super().config_specific_par(inp, inp_par=inp_par)
 
         # Turn PCA off.  Apertures are longslits of varying width (e.g.
         # 'Slit_1.00', 'Slit_0.75'), never a mask-design aperture, and only
@@ -205,7 +213,7 @@ class MagellanLDSS3Spectrograph(spectrograph.Spectrograph):
         # TODO: Add mask-design support (use_maskdesign, minimum_slit_length, etc.)
 
         # Templates
-        if self.get_meta_value(headarr, 'dispname') == 'VPH-Red':
+        if self.get_meta_value(inp, 'dispname') == 'VPH-Red':
             par['calibrations']['wavelengths']['lamps'] = ['OH_MODS']
             par['calibrations']['wavelengths']['method'] = 'full_template'
             par['calibrations']['wavelengths']['reid_arxiv'] = 'magellan_ldss3_vphred.fits'
@@ -215,7 +223,7 @@ class MagellanLDSS3Spectrograph(spectrograph.Spectrograph):
             par['calibrations']['wavelengths']['reid_arxiv'] = 'magellan_ldss3_VPH-ALL_7100.fits'
 
         # FWHM
-        binning = parse.parse_binning(self.get_meta_value(headarr, 'binning'))
+        binning = parse.parse_binning(self.get_meta_value(inp, 'binning'))
         par['calibrations']['wavelengths']['fwhm'] = 6.0 / binning[1]
 
         # Return
